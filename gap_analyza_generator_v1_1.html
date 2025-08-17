@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gap analýza – generátor (v1.1.0)</title>
+  <meta name="description" content="Generátor Gap analýzy s drag&drop: přeuspořádání řádků, tahání bodů v grafu, přetažení JSON, export grafu (PNG/PDF) s názvem projektu a autorem." />
+  <style>
+    :root {
+      --bg: #0f172a;           /* slate-900 */
+      --panel: #111827;        /* gray-900 */
+      --panel-2: #0b1220;      
+      --text: #e5e7eb;         /* gray-200 */
+      --muted: #94a3b8;        /* slate-400 */
+      --brand: #38bdf8;        /* sky-400 */
+      --brand-2: #22d3ee;      /* cyan-400 */
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --chip: #1f2937;         /* gray-800 */
+      --border: #1f2937;
+      --shadow: 0 10px 30px rgba(0,0,0,.35);
+    }
+    .light {
+      --bg: #f8fafc;           /* slate-50 */
+      --panel: #ffffff;
+      --panel-2: #f1f5f9;      /* slate-100 */
+      --text: #0f172a;         /* slate-900 */
+      --muted: #475569;        /* slate-600 */
+      --brand: #0ea5e9;        /* sky-500 */
+      --brand-2: #06b6d4;      /* cyan-500 */
+      --chip: #e2e8f0;         /* slate-200 */
+      --border: #e2e8f0;
+      --shadow: 0 6px 20px rgba(2,6,23,.10);
+    }
+    html, body { height: 100%; }
+    body {
+      margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica Neue, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: radial-gradient(1200px 800px at 80% -10%, rgba(56,189,248,.25), transparent 40%),
+                  radial-gradient(900px 600px at -20% 10%, rgba(34,211,238,.12), transparent 30%),
+                  var(--bg);
+      color: var(--text);
+    }
+    header {
+      position: sticky; top: 0; z-index: 40;
+      background: linear-gradient(90deg, rgba(34,211,238,.2), rgba(56,189,248,.15)), var(--panel);
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+    }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 18px 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    h1 { font-size: clamp(20px, 2.8vw, 28px); margin: 6px 0 2px; font-weight: 800; letter-spacing: .2px; background: linear-gradient(95deg, var(--brand), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .subtitle { color: var(--muted); font-size: 13px; }
+
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
+    .card-pad { padding: 16px; }
+    .btn { cursor: pointer; border: 1px solid var(--border); color: var(--text); background: linear-gradient(180deg, var(--panel-2), var(--panel)); border-radius: 12px; padding: 10px 12px; font-weight: 600; font-size: 13px; transition: .15s ease; }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(2,6,23,.18); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #06121f; border: none; }
+    .btn-danger { background: linear-gradient(90deg, #ef4444, #f97316); border: none; color: #fff; }
+    .btn-ghost { background: transparent; }
+
+    .chip { background: var(--chip); border: 1px solid var(--border); padding: 6px 10px; border-radius: 999px; font-size: 12px; color: var(--muted); }
+    input, textarea, select { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); border-radius: 10px; padding: 8px 10px; font-size: 13px; width: 100%; }
+    textarea { min-height: 38px; resize: vertical; }
+    label { font-size: 12px; color: var(--muted); }
+
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
+    .span-12 { grid-column: span 12; }
+    .span-6 { grid-column: span 6; }
+    .span-4 { grid-column: span 4; }
+    .span-3 { grid-column: span 3; }
+    @media (max-width: 900px) { .span-6, .span-4, .span-3 { grid-column: span 12; } }
+
+    table { width: 100%; border-collapse: separate; border-spacing: 0; min-width: 920px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    thead th { position: sticky; top: 0; background: linear-gradient(180deg, var(--panel), var(--panel-2)); z-index: 10; }
+    tbody tr:hover { background: rgba(56,189,248,.06); }
+    .table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 12px; }
+
+    /* Drag handle / row D&D */
+    .handle { cursor: grab; user-select: none; font-size: 18px; line-height: 1; background: transparent; border: none; color: var(--muted); }
+    tr.dragging { opacity: .6; }
+    tr.drop-above { box-shadow: 0 -2px 0 0 var(--brand) inset; }
+    tr.drop-below { box-shadow: 0 2px 0 0 var(--brand) inset; }
+
+    /* Sliders for friendlier input */
+    .slider { display: grid; grid-template-columns: 60px 1fr 36px; gap: 8px; align-items: center; }
+    .slider input[type=number] { width: 60px; text-align: center; }
+    .slider input[type=range] { width: 100%; appearance: none; height: 6px; border-radius: 6px; background: var(--panel-2); outline: none; }
+    .slider input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 999px; background: linear-gradient(90deg, var(--brand), var(--brand-2)); border: 1px solid rgba(0,0,0,.15); }
+
+    .kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .kpi > div { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+    .kpi .num { font-size: 24px; font-weight: 800; }
+    .kpi .hint { font-size: 12px; color: var(--muted); }
+
+    .meter { height: 10px; background: var(--panel-2); border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+    .meter > i { display: block; height: 100%; background: linear-gradient(90deg, var(--bad), var(--warn), var(--ok)); width: 0%; }
+
+    .legend { display:flex; flex-wrap: wrap; gap:6px; align-items:center; font-size:12px; color:var(--muted); }
+    .dot { display:inline-block; width:10px; height:10px; border-radius:999px; margin-right:6px; }
+
+    /* Dropzone for JSON */
+    #dropZone { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(2,6,23,.65); z-index: 100; }
+    #dropZone .dz-box { border: 2px dashed var(--brand); padding: 24px 28px; border-radius: 16px; background: var(--panel); color: var(--text); text-align: center; box-shadow: var(--shadow); }
+
+    footer { color: var(--muted); font-size: 12px; padding: 32px 16px; text-align: center; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="row" style="justify-content:space-between; align-items:flex-end;">
+        <div>
+          <h1>Gap analýza – generátor</h1>
+          <div class="subtitle">Drag&drop: přesuňte řádky, táhněte body v grafu, přetáhněte JSON pro načtení.</div>
+        </div>
+        <div class="row" role="group" aria-label="základní akce">
+          <button class="btn btn-primary" id="btnAddRow">+ Přidat oblast</button>
+          <button class="btn" id="btnAddTemplates">+ Předlohy</button>
+          <button class="btn" id="btnCopyMD" title="Zkopíruje Markdown tabulku">Kopírovat MD</button>
+          <button class="btn" id="btnExportCSV">Export CSV</button>
+          <button class="btn" id="btnSaveJSON">Uložit JSON</button>
+          <button class="btn" id="btnLoadJSON">Načíst JSON</button>
+          <button class="btn" id="btnExportPNG" title="Jen graf">Export grafu PNG</button>
+          <button class="btn" id="btnExportPDF" title="Jen graf">Export grafu PDF</button>
+          <button class="btn" id="btnTheme">Režim: <span id="themeName">Dark</span></button>
+          <button class="btn btn-danger" id="btnClear">Vyčistit</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <section class="grid card card-pad" style="margin-top:16px;">
+      <div class="span-6">
+        <label for="project">Projekt / Organizace</label>
+        <input id="project" placeholder="např. EAV – Digitalizace výuky" />
+      </div>
+      <div class="span-3">
+        <label for="owner">Autor / vlastník</label>
+        <input id="owner" placeholder="jméno" />
+      </div>
+      <div class="span-3">
+        <label for="date">Datum</label>
+        <input id="date" type="date" />
+      </div>
+      <div class="span-12" style="margin-top:6px;">
+        <div class="legend">
+          <span class="chip">Skóre 0–10 = zralost oblasti (nyní × cíl)</span>
+          <span class="chip">Priorita = (mezera_norm × dopad × naléhavost) / (náročnost + 0.5)</span>
+          <span class="chip">V grafu: X = Náročnost (méně = lépe), Y = Dopad (více = lépe)</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card card-pad" style="margin-top:16px;">
+      <div class="row" style="justify-content:space-between;">
+        <div class="subtitle">Tabulka oblastí a priorit (uchopte <strong>⠿</strong> pro přesun)</div>
+        <div class="legend">
+          <span class="dot" style="background:var(--ok);"></span>vysoká priorita
+          <span class="dot" style="background:var(--warn);"></span>střední
+          <span class="dot" style="background:var(--bad);"></span>nízká
+        </div>
+      </div>
+      <div class="table-wrap" id="tableWrap">
+        <table id="gapTable" aria-describedby="Tabulka gap analýzy">
+          <thead>
+            <tr>
+              <th></th>
+              <th>#</th>
+              <th style="min-width:160px;">Oblast</th>
+              <th style="min-width:200px;">Aktuální stav</th>
+              <th style="min-width:200px;">Cílový stav</th>
+              <th>Skóre akt. (0–10)</th>
+              <th>Skóre cíl (0–10)</th>
+              <th>Mezera</th>
+              <th>Dopad (1–5)</th>
+              <th>Náročnost (1–5)</th>
+              <th>Naléhavost (1–5)</th>
+              <th>Priorita</th>
+              <th>Vlastník</th>
+              <th>Termín</th>
+              <th>Poznámky</th>
+              <th>Hotovo</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="gapBody"></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:10px; gap:16px;">
+        <div class="kpi span-12" id="kpi">
+          <div><div class="hint">Počet oblastí</div><div class="num" id="kpiCount">0</div></div>
+          <div><div class="hint">Prům. mezera</div><div class="num" id="kpiGap">0.0</div></div>
+          <div><div class="hint">Prům. priorita</div><div class="num" id="kpiPri">0.0</div></div>
+          <div><div class="hint">Nejvyšší priorita</div><div class="num" id="kpiTop">–</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid" style="margin-top:16px;">
+      <div class="span-6 card card-pad">
+        <div class="subtitle" style="margin-bottom:8px;">Akční plán (auto‑generováno, editovatelné)</div>
+        <div id="actions" class="grid" style="gap:10px; grid-template-columns: 1fr;"></div>
+      </div>
+      <div class="span-6 card card-pad">
+        <div class="subtitle" style="margin-bottom:8px;">Prioritizační graf (Impact × Effort) – <em>táhněte body</em></div>
+        <canvas id="prioChart" height="320" aria-label="graf priorit"></canvas>
+      </div>
+    </section>
+
+    <section class="card card-pad" style="margin-top:16px;">
+      <details>
+        <summary style="cursor:pointer;">Nápověda & tipy</summary>
+        <ul style="line-height:1.6; color:var(--muted);">
+          <li>Táhněte <strong>⠿</strong> k přesunu řádku. Dvojitým klikem do pole upravíte text.</li>
+          <li>Táhněte <strong>bod v grafu</strong> pro změnu <em>Dopadu</em> (Y) a <em>Náročnosti</em> (X). Hodnoty se propíší do tabulky.</li>
+          <li>Přetáhněte soubor <code>.json</code> kamkoliv do okna pro načtení uložené analýzy.</li>
+          <li>Exporty PNG/PDF vytvářejí pouze <strong>graf</strong> s názvem projektu a autorem.</li>
+        </ul>
+      </details>
+    </section>
+  </main>
+
+  <div id="dropZone"><div class="dz-box">Přetáhněte sem soubor <strong>gap_analyza.json</strong> pro načtení</div></div>
+
+  <footer>
+    v1.1.0 • Gap analýza generátor • © 2025
+  </footer>
+
+  <template id="rowTpl">
+    <tr draggable="true">
+      <td style="width:28px; text-align:center;"><button class="handle" title="Přesunout">⠿</button></td>
+      <td class="rowIndex"></td>
+      <td><input placeholder="např. Procesy / Lidé / Technologie" class="fld area" /></td>
+      <td><textarea placeholder="Jak to funguje dnes?" class="fld curr"></textarea></td>
+      <td><textarea placeholder="Jak to má fungovat?" class="fld target"></textarea></td>
+      <td>
+        <div class="slider">
+          <input type="number" min="0" max="10" step="1" value="3" class="fld n currScore" />
+          <input type="range" min="0" max="10" step="1" value="3" class="rng currScoreR" />
+          <span class="chip">0–10</span>
+        </div>
+      </td>
+      <td>
+        <div class="slider">
+          <input type="number" min="0" max="10" step="1" value="8" class="fld n targetScore" />
+          <input type="range" min="0" max="10" step="1" value="8" class="rng targetScoreR" />
+          <span class="chip">0–10</span>
+        </div>
+      </td>
+      <td>
+        <div class="meter"><i></i></div>
+        <div class="chip gapVal">0</div>
+      </td>
+      <td>
+        <div class="slider">
+          <input type="number" min="1" max="5" step="1" value="4" class="fld n impact" />
+          <input type="range" min="1" max="5" step="1" value="4" class="rng impactR" />
+          <span class="chip">1–5</span>
+        </div>
+      </td>
+      <td>
+        <div class="slider">
+          <input type="number" min="1" max="5" step="1" value="3" class="fld n effort" />
+          <input type="range" min="1" max="5" step="1" value="3" class="rng effortR" />
+          <span class="chip">1–5</span>
+        </div>
+      </td>
+      <td>
+        <div class="slider">
+          <input type="number" min="1" max="5" step="1" value="3" class="fld n urgency" />
+          <input type="range" min="1" max="5" step="1" value="3" class="rng urgencyR" />
+          <span class="chip">1–5</span>
+        </div>
+      </td>
+      <td><div class="chip prioVal">0.00</div></td>
+      <td><input placeholder="vlastník" class="fld owner" /></td>
+      <td><input type="date" class="fld due" /></td>
+      <td><textarea placeholder="poznámky" class="fld notes"></textarea></td>
+      <td style="text-align:center;"><input type="checkbox" class="fld done" /></td>
+      <td><button class="btn btn-ghost btnDel" title="Smazat řádek">✕</button></td>
+    </tr>
+  </template>
+
+  <template id="actTpl">
+    <div class="card" style="padding:12px;">
+      <div style="font-weight:700; margin-bottom:6px;" class="act-title"></div>
+      <textarea class="act-body" placeholder="Kroky k dosažení cíle…"></textarea>
+    </div>
+  </template>
+
+  <script>
+  const $ = (sel, el=document) => el.querySelector(sel);
+  const $$ = (sel, el=document) => Array.from(el.querySelectorAll(sel));
+
+  const els = {
+    body: document.body,
+    themeName: $('#themeName'),
+    project: $('#project'),
+    owner: $('#owner'),
+    date: $('#date'),
+    gapBody: $('#gapBody'),
+    rowTpl: $('#rowTpl'),
+    actTpl: $('#actTpl'),
+    kpiCount: $('#kpiCount'),
+    kpiGap: $('#kpiGap'),
+    kpiPri: $('#kpiPri'),
+    kpiTop: $('#kpiTop'),
+    prioChart: $('#prioChart'),
+    dropZone: $('#dropZone'),
+  };
+
+  // ===== Chart.js: bubble (drag points) =====
+  let chart, dragIdx = null;
+  function renderChart(points=[]) {
+    if (!window.Chart) return;
+    const data = {
+      datasets: [{
+        label: 'Oblasti',
+        data: points.map(p => ({x: p.effort, y: p.impact, r: Math.max(4, Math.min(18, p.priority*2)), label: p.area})),
+        pointRadius: ctx => ctx.raw.r || 6,
+      }]
+    };
+    const opts = {
+      responsive: true,
+      animation: false,
+      scales: {
+        x: { title: { display: true, text: 'Náročnost (menší je lepší)' }, min: 0.5, max: 5.5, ticks: { stepSize: 1 } },
+        y: { title: { display: true, text: 'Dopad (větší je lepší)' }, min: 0.5, max: 5.5, ticks: { stepSize: 1 } }
+      },
+      plugins: { legend: { display:false }, tooltip: { callbacks: { label: ctx => `${ctx.raw.label}: dopad ${ctx.raw.y}, náročnost ${ctx.raw.x}` } } },
+      onHover: (evt, elsHit) => { evt.native.target.style.cursor = elsHit.length ? 'grab' : 'default'; },
+    };
+    if (chart) { chart.data = data; chart.options = opts; chart.update(); return; }
+    chart = new Chart(els.prioChart.getContext('2d'), { type: 'bubble', data, options: opts });
+
+    // Simple drag implementation
+    const canvas = els.prioChart;
+    canvas.addEventListener('pointerdown', (e) => {
+      const points = chart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, false);
+      if (points.length) { dragIdx = points[0].index; canvas.setPointerCapture(e.pointerId); }
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (dragIdx==null) return;
+      const rect = canvas.getBoundingClientRect();
+      const xPx = e.clientX - rect.left; const yPx = e.clientY - rect.top;
+      const xVal = clampN(chart.scales.x.getValueForPixel(xPx), 1, 5);
+      const yVal = clampN(chart.scales.y.getValueForPixel(yPx), 1, 5);
+      const tr = $$('#gapBody tr')[dragIdx];
+      if (!tr) return;
+      const effEl = $('.effort', tr); const impEl = $('.impact', tr);
+      const effR = $('.effortR', tr); const impR = $('.impactR', tr);
+      effEl.value = effR.value = Math.round(xVal);
+      impEl.value = impR.value = Math.round(yVal);
+      // Trigger recalculation for this row
+      effEl.dispatchEvent(new Event('input', { bubbles: true }));
+      updateKPIs();
+    });
+    canvas.addEventListener('pointerup', (e)=>{ dragIdx=null; canvas.releasePointerCapture?.(e.pointerId); });
+    canvas.addEventListener('pointerleave', ()=>{ dragIdx=null; });
+  }
+
+  function addRow(data={}) {
+    const tr = els.rowTpl.content.firstElementChild.cloneNode(true);
+    const bind = (sel) => $(sel, tr);
+    const meter = $('.meter > i', tr);
+
+    // Prefill
+    bind('.area').value = data.area || '';
+    bind('.curr').value = data.curr || '';
+    bind('.target').value = data.target || '';
+    bind('.currScore').value = data.currScore ?? 3; $('.currScoreR', tr).value = data.currScore ?? 3;
+    bind('.targetScore').value = data.targetScore ?? 8; $('.targetScoreR', tr).value = data.targetScore ?? 8;
+    bind('.impact').value = data.impact ?? 4; $('.impactR', tr).value = data.impact ?? 4;
+    bind('.effort').value = data.effort ?? 3; $('.effortR', tr).value = data.effort ?? 3;
+    bind('.urgency').value = data.urgency ?? 3; $('.urgencyR', tr).value = data.urgency ?? 3;
+    bind('.owner').value = data.owner || '';
+    bind('.due').value = data.due || '';
+    bind('.notes').value = data.notes || '';
+    bind('.done').checked = !!data.done;
+
+    const syncPair = (aSel, bSel) => {
+      const a = $(aSel, tr), b = $(bSel, tr);
+      const fn = () => { b.value = a.value; recalc(); };
+      a.addEventListener('input', fn); b.addEventListener('input', () => { a.value = b.value; recalc(); });
+    };
+
+    const recalc = () => {
+      const cs = clampN(+bind('.currScore').value, 0, 10);
+      const ts = clampN(+bind('.targetScore').value, 0, 10);
+      if (ts < cs) { bind('.targetScore').value = cs; $('.targetScoreR', tr).value = cs; }
+      const gap = Math.max(0, ts - cs);
+      const gapNorm = gap / 10;
+      $('.gapVal', tr).textContent = gap.toFixed(1);
+      meter.style.width = (gap * 10) + '%';
+
+      const impact = clampN(+bind('.impact').value, 1, 5);
+      const effort = clampN(+bind('.effort').value, 1, 5);
+      const urg = clampN(+bind('.urgency').value, 1, 5);
+      const priority = (gapNorm * impact * urg) / (effort + 0.5);
+      $('.prioVal', tr).textContent = priority.toFixed(2);
+      const c = priorityColor(priority);
+      $('.prioVal', tr).style.background = c; $('.prioVal', tr).style.color = '#06121f';
+      updateKPIs();
+    };
+
+    // Events
+    $$('.fld', tr).forEach(el => el.addEventListener('input', recalc));
+    $('.btnDel', tr).addEventListener('click', () => { tr.remove(); renumber(); updateKPIs(); buildActions(); });
+
+    // slider syncs
+    syncPair('.currScore', '.currScoreR');
+    syncPair('.targetScore', '.targetScoreR');
+    syncPair('.impact', '.impactR');
+    syncPair('.effort', '.effortR');
+    syncPair('.urgency', '.urgencyR');
+
+    // Drag&drop row (only by handle)
+    tr.addEventListener('dragstart', (e) => {
+      if (!e.target.closest('.handle')) { e.preventDefault(); return; }
+      tr.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', 'row');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    tr.addEventListener('dragend', () => tr.classList.remove('dragging'));
+
+    tr.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      const dragging = $('#gapBody tr.dragging');
+      if (!dragging || dragging===tr) return;
+      const rect = tr.getBoundingClientRect();
+      const before = (e.clientY - rect.top) < rect.height/2;
+      tr.classList.toggle('drop-above', before);
+      tr.classList.toggle('drop-below', !before);
+    });
+    tr.addEventListener('dragleave', () => { tr.classList.remove('drop-above','drop-below'); });
+    tr.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const dragging = $('#gapBody tr.dragging');
+      if (!dragging || dragging===tr) return;
+      const rect = tr.getBoundingClientRect();
+      const before = (e.clientY - rect.top) < rect.height/2;
+      tr.classList.remove('drop-above','drop-below');
+      if (before) tr.parentNode.insertBefore(dragging, tr); else tr.parentNode.insertBefore(dragging, tr.nextSibling);
+      renumber(); updateKPIs(); buildActions();
+    });
+
+    els.gapBody.appendChild(tr);
+    renumber(); recalc(); buildActions();
+  }
+
+  function clampN(n, min, max) { return isFinite(n) ? Math.min(max, Math.max(min, n)) : min; }
+  function priorityColor(p) { if (p >= 1.2) return 'linear-gradient(90deg,#22c55e,#84cc16)'; if (p >= 0.6) return 'linear-gradient(90deg,#f59e0b,#facc15)'; return 'linear-gradient(90deg,#ef4444,#f97316)'; }
+  function renumber() { $$('#gapBody tr').forEach((tr, i) => { $('.rowIndex', tr).textContent = i+1; }); }
+
+  function collect() {
+    const rows = $$('#gapBody tr').map(tr => ({
+      area: $('.area', tr).value.trim(),
+      curr: $('.curr', tr).value.trim(),
+      target: $('.target', tr).value.trim(),
+      currScore: +$('.currScore', tr).value,
+      targetScore: +$('.targetScore', tr).value,
+      impact: +$('.impact', tr).value,
+      effort: +$('.effort', tr).value,
+      urgency: +$('.urgency', tr).value,
+      owner: $('.owner', tr).value.trim(),
+      due: $('.due', tr).value,
+      notes: $('.notes', tr).value.trim(),
+      done: $('.done', tr).checked,
+    }));
+    return { meta: { project: els.project.value, owner: els.owner.value, date: els.date.value, theme: document.documentElement.classList.contains('light') ? 'light' : 'dark' }, rows };
+  }
+
+  function updateKPIs() {
+    const data = collect().rows;
+    const gaps = data.map(r => Math.max(0, r.targetScore - r.currScore));
+    const gapNorms = gaps.map(g => g/10);
+    const priorities = data.map((r, i) => (gapNorms[i] * r.impact * r.urgency) / (r.effort + 0.5));
+    const count = data.length;
+
+    let avgGap = 0, avgPri = 0, top = '–';
+    if (count) {
+      avgGap = gaps.reduce((a,b)=>a+b,0)/count;
+      avgPri = priorities.reduce((a,b)=>a+b,0)/count;
+      const maxI = priorities.indexOf(Math.max(...priorities));
+      top = data[maxI]?.area || '–';
+    }
+    els.kpiCount.textContent = String(count);
+    els.kpiGap.textContent = avgGap.toFixed(1);
+    els.kpiPri.textContent = avgPri.toFixed(2);
+    els.kpiTop.textContent = top;
+
+    const points = collect().rows.map(r => ({ area: r.area || 'Oblast', effort: r.effort, impact: r.impact, priority: ((Math.max(0, r.targetScore-r.currScore)/10) * r.impact * r.urgency) / (r.effort + 0.5) }));
+    renderChart(points);
+  }
+
+  function buildActions() {
+    const box = $('#actions'); box.innerHTML = '';
+    collect().rows.forEach((r, idx) => {
+      const tpl = els.actTpl.content.firstElementChild.cloneNode(true);
+      $('.act-title', tpl).textContent = `${idx+1}. ${r.area || 'Oblast'} – zvýšit z ${r.currScore} na ${r.targetScore}`;
+      $('.act-body', tpl).value = suggestAction(r);
+      box.appendChild(tpl);
+    });
+  }
+
+  function suggestAction(r) {
+    const area = (r.area || '').toLowerCase();
+    const base = `Cíl: dosáhnout stavu „${r.target || '…'}“. \nKroky: 1) definovat výstupy, 2) přiřadit vlastníka, 3) nastavit milníky, 4) měřit pokrok.\n`;
+    if (area.includes('proces')) return base + 'Proces: zmapovat kroky, odstranit zbytečné, POPIS SOP, měření cyklu a kvality.';
+    if (area.includes('technolog')) return base + 'Technologie: porovnat nástroje, vybrat řešení, pilot, školení, integrace, dokumentace.';
+    if (area.includes('lid') || area.includes('people') || area.includes('hr')) return base + 'Lidé: definovat kompetence, plán školení, mentoring, nábor / redistribuce, OKR.';
+    if (area.includes('data')) return base + 'Data: sjednotit zdroje, datový model, kvalita dat, přístupy, dashboardy.';
+    if (area.includes('zákaz') || area.includes('student')) return base + 'Zákazník/Student: zjistit potřeby, mapa cesty, zpětná vazba, iterace služby.';
+    return base + 'Obecně: rozdělit na malé kroky, rychlé výhry do 30 dnů, zbytek naplánovat.';
+  }
+
+  // ===== Export grafu pouze s hlavičkou (projekt + autor) =====
+  function composeChartImage() {
+    const canvas = els.prioChart;
+    const pad = 32; const titleH = 28; const subH = 18; const gap = 12;
+    const outW = canvas.width + pad*2;
+    const outH = canvas.height + pad*2 + titleH + subH + gap;
+    const out = document.createElement('canvas');
+    out.width = outW; out.height = outH;
+    const ctx = out.getContext('2d');
+
+    // Background by theme
+    const isLight = document.documentElement.classList.contains('light');
+    ctx.fillStyle = isLight ? '#ffffff' : '#0f172a';
+    ctx.fillRect(0,0,outW,outH);
+
+    // Header texts
+    ctx.fillStyle = isLight ? '#0f172a' : '#e5e7eb';
+    ctx.font = '700 18px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial';
+    const project = els.project.value || 'Projekt';
+    const author = els.owner.value || 'Autor';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`Projekt: ${project}`, pad, pad);
+    ctx.font = '500 14px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial';
+    ctx.fillText(`Autor: ${author}`, pad, pad + titleH);
+
+    // Chart image
+    const img = new Image();
+    img.src = canvas.toDataURL('image/png');
+    return new Promise((resolve) => {
+      img.onload = () => {
+        ctx.drawImage(img, pad, pad + titleH + subH + gap);
+        resolve(out);
+      };
+    });
+  }
+
+  async function exportChartPNG() {
+    const out = await composeChartImage();
+    out.toBlob((b) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = 'gap_graf.png';
+      a.click(); URL.revokeObjectURL(a.href);
+    }, 'image/png');
+  }
+  async function exportChartPDF() {
+    const out = await composeChartImage();
+    const dataURL = out.toDataURL('image/png');
+    const { jsPDF } = window.jspdf;
+    // Choose orientation based on canvas
+    const orient = out.width > out.height ? 'landscape' : 'portrait';
+    const pdf = new jsPDF({ orientation: orient, unit: 'pt', format: 'a4' });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const ratio = Math.min(pageW / out.width, pageH / out.height);
+    const w = out.width * ratio; const h = out.height * ratio;
+    const x = (pageW - w) / 2; const y = (pageH - h) / 2;
+    pdf.addImage(dataURL, 'PNG', x, y, w, h);
+    pdf.save('gap_graf.pdf');
+  }
+
+  // ----- Exporty & util -----
+  function toCSV() {
+    const headers = ['oblast','aktualni_stav','cilovy_stav','skore_akt','skore_cil','mezera','dopad','narocnost','nalehavost','priorita','vlastnik','termin','poznamky','hotovo'];
+    const rows = collect().rows.map(r => [
+      escapeCsv(r.area), escapeCsv(r.curr), escapeCsv(r.target), r.currScore, r.targetScore,
+      Math.max(0, r.targetScore-r.currScore).toFixed(1), r.impact, r.effort, r.urgency,
+      (((Math.max(0, r.targetScore-r.currScore)/10)*r.impact*r.urgency)/(r.effort+0.5)).toFixed(2),
+      escapeCsv(r.owner), r.due, escapeCsv(r.notes), r.done ? 'ano' : 'ne'
+    ].join(','));
+    return [headers.join(','), ...rows].join('\\n');
+  }
+  function escapeCsv(s='') { return '"' + String(s).replaceAll('"','""') + '"'; }
+
+  function toMarkdown() {
+    const hdr = '| # | Oblast | Mezera | Dopad | Náročnost | Naléhavost | Priorita | Vlastník | Termín |\\n|---|---|---:|---:|---:|---:|---:|---|---|';
+    const lines = $$('#gapBody tr').map((tr, i) => {
+      const area = $('.area', tr).value || 'Oblast';
+      const gap = $('.gapVal', tr).textContent;
+      const imp = $('.impact', tr).value;
+      const eff = $('.effort', tr).value;
+      const urg = $('.urgency', tr).value;
+      const pri = $('.prioVal', tr).textContent;
+      const own = $('.owner', tr).value;
+      const due = $('.due', tr).value;
+      return `| ${i+1} | ${area} | ${gap} | ${imp} | ${eff} | ${urg} | ${pri} | ${own} | ${due} |`;
+    });
+    return [hdr, ...lines].join('\\n');
+  }
+
+  function download(filename, content, mime='text/plain') {
+    const blob = new Blob([content], {type: mime});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function saveJSON() { download('gap_analyza.json', JSON.stringify(collect(), null, 2), 'application/json'); }
+  function loadJSON() {
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'application/json' });
+    inp.onchange = async () => {
+      const file = inp.files?.[0]; if (!file) return;
+      const txt = await file.text();
+      try { const obj = JSON.parse(txt); apply(obj); } catch(e) { alert('Neplatný JSON'); }
+    };
+    inp.click();
+  }
+
+  function apply(data) {
+    els.project.value = data?.meta?.project || '';
+    els.owner.value = data?.meta?.owner || '';
+    els.date.value = data?.meta?.date || '';
+    if (data?.meta?.theme === 'light') toggleTheme(true);
+
+    els.gapBody.innerHTML = '';
+    (data?.rows || []).forEach(r => addRow(r));
+    if (!data?.rows?.length) addRow({});
+    updateKPIs(); buildActions();
+  }
+
+  function clearAll() {
+    if (!confirm('Smazat všechny řádky?')) return;
+    els.gapBody.innerHTML = '';
+    addRow({}); updateKPIs(); buildActions();
+  }
+
+  function addTemplates() {
+    const presets = [
+      { area: 'Strategie', currScore: 4, targetScore: 8, impact: 5, effort: 3, urgency: 4, curr: 'Nejasné priority, ad‑hoc iniciativy', target: 'Jasná roadmapa, OKR, pravidelné vyhodnocení' },
+      { area: 'Procesy', currScore: 3, targetScore: 8, impact: 5, effort: 2, urgency: 4, curr: 'Nejednotné postupy, chybí SOP', target: 'Zmapované a zjednodušené toky, standardy, metriky' },
+      { area: 'Lidé & kompetence', currScore: 5, targetScore: 9, impact: 4, effort: 3, urgency: 3, curr: 'Chybí školení, omezené kapacity', target: 'Plán rozvoje, mentoring, nábor / redistribuce' },
+      { area: 'Technologie', currScore: 4, targetScore: 8, impact: 4, effort: 3, urgency: 3, curr: 'Zastarávající nástroje, nízká integrace', target: 'Moderní nástroje, integrace, automatizace' },
+      { area: 'Data & reporting', currScore: 3, targetScore: 8, impact: 4, effort: 3, urgency: 3, curr: 'Nekonzistentní data, ruční reporty', target: 'Konzistence, datový model, dashboardy' }
+    ];
+    presets.forEach(p => addRow(p));
+  }
+
+  function copyMarkdown() {
+    const md = `# Gap analýza – ${els.project.value || ''}\\n\\n` + toMarkdown();
+    navigator.clipboard?.writeText(md).then(() => alert('Zkopírováno do schránky.'));
+  }
+
+  function toggleTheme(forceLight=false) {
+    const root = document.documentElement;
+    if (forceLight) { root.classList.add('light'); els.themeName.textContent = 'Light'; return; }
+    const isLight = root.classList.toggle('light');
+    els.themeName.textContent = isLight ? 'Light' : 'Dark';
+  }
+
+  // Drag&drop JSON overlay
+  window.addEventListener('dragenter', (e) => { els.dropZone.style.display = 'flex'; });
+  window.addEventListener('dragover', (e) => { e.preventDefault(); });
+  window.addEventListener('dragleave', (e) => { if (e.target===document || e.target===document.body) els.dropZone.style.display = 'none'; });
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    els.dropZone.style.display = 'none';
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    if (!file.name.endsWith('.json')) { alert('Prosím, přetáhněte JSON soubor.'); return; }
+    try { const txt = await file.text(); const obj = JSON.parse(txt); apply(obj); }
+    catch { alert('Neplatný JSON.'); }
+  });
+
+  // Bind UI
+  $('#btnAddRow').addEventListener('click', () => addRow({}));
+  $('#btnAddTemplates').addEventListener('click', addTemplates);
+  $('#btnExportCSV').addEventListener('click', () => download('gap_analyza.csv', toCSV(), 'text/csv'));
+  $('#btnCopyMD').addEventListener('click', copyMarkdown);
+  $('#btnSaveJSON').addEventListener('click', saveJSON);
+  $('#btnLoadJSON').addEventListener('click', loadJSON);
+  $('#btnExportPNG').addEventListener('click', exportChartPNG);
+  $('#btnExportPDF').addEventListener('click', exportChartPDF);
+  $('#btnClear').addEventListener('click', clearAll);
+  $('#btnTheme').addEventListener('click', () => toggleTheme());
+
+  // Init
+  els.date.valueAsDate = new Date();
+  addRow({});
+  updateKPIs();
+  buildActions();
+  </script>
+</body>
+</html>
